@@ -8,6 +8,8 @@ import tkinter as tk
 import time
 import logging
 import requests
+import platform
+import shutil
 
 # -------------------
 # Logging
@@ -17,7 +19,14 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 # -------------------
 # Tesseract OCR
 # -------------------
-pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+if platform.system() == "Windows":
+    pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+elif platform.system() == "Darwin":  # macOS
+    tesseract_path = shutil.which("tesseract")
+    if tesseract_path:
+        pytesseract.pytesseract.tesseract_cmd = tesseract_path
+    else:
+        pytesseract.pytesseract.tesseract_cmd = "/opt/homebrew/bin/tesseract"
 
 # -------------------
 # Global variables
@@ -27,13 +36,15 @@ end_pos = None
 popup_queue = queue.Queue()
 stop_event = threading.Event()
 root = None
+current_popup = None
 
 # -------------------
 # Ollama integration
 # -------------------
 def ask_gpt(question):
     try:
-        prompt = f"Answer concisely, only give the correct answer:\n{question}"
+        # Optimization: Be extremely concise for the popup
+        prompt = f"Answer concisely (max 20 words):\n{question}"
         url = "http://localhost:11434/api/generate"
         payload = {"model": "phi3", "prompt": prompt, "stream": False}
 
@@ -61,73 +72,65 @@ def extract_text_from_region(left, top, width, height):
         return ""
 
 # -------------------
-# Popup manager
+# Popup manager (Refactored for Main Thread)
 # -------------------
-def create_popup():
-    popup = tk.Toplevel()
+def create_popup(answer):
+    global current_popup
+    if current_popup:
+        current_popup.destroy()
+
+    popup = tk.Toplevel(root)
     popup.overrideredirect(True)
     popup.attributes("-topmost", True)
     popup.attributes("-alpha", 0.9)
     popup.config(bg="#f0f0f0")
+    
     label = tk.Label(
         popup,
-        text="",
-        font=("Arial", 9),
+        text=answer,
+        font=("Arial", 11, "bold"),
         bg="#f0f0f0",
-        fg="black",
-        padx=5,
-        pady=2,
-        wraplength=300,
+        fg="#2c3e50",
+        padx=10,
+        pady=5,
+        wraplength=350,
+        relief="ridge",
+        borderwidth=2
     )
     label.pack()
-    return popup, label
+    
+    current_popup = popup
+    update_popup_position(popup)
+    
+    # Auto-close after 8 seconds
+    root.after(8000, lambda: popup.destroy() if popup.winfo_exists() else None)
 
 def update_popup_position(popup):
+    if not popup.winfo_exists():
+        return
     try:
         x, y = pyautogui.position()
-        popup.geometry(f"+{x + 15}+{y + 15}")
-        popup.after(50, lambda: update_popup_position(popup))  # schedule safe updates
-    except tk.TclError:
+        # Offset to not be directly under the cursor
+        popup.geometry(f"+{x + 20}+{y + 20}")
+        root.after(50, lambda: update_popup_position(popup))
+    except (tk.TclError, Exception):
         pass
+
+def check_queue():
+    """Checks the queue for new AI responses. Must be run on the main thread."""
+    try:
+        while True:
+            answer = popup_queue.get_nowait()
+            create_popup(answer)
+    except queue.Empty:
+        pass
+    root.after(100, check_queue)
 
 def show_popup(answer):
     popup_queue.put(answer)
 
-def popup_manager():
-    global root
-    root = tk.Tk()
-    root.withdraw()
-    current_popup = None
-
-    while not stop_event.is_set():
-        try:
-            answer = popup_queue.get(timeout=0.1)
-            if current_popup:
-                current_popup.destroy()
-
-            popup, label = create_popup()
-            label.config(text=answer)
-            current_popup = popup
-
-            # Start following cursor in main thread
-            update_popup_position(popup)
-
-            popup.after(5000, popup.destroy)  # auto-close after 5s
-
-        except queue.Empty:
-            pass
-
-        try:
-            root.update()
-        except tk.TclError:
-            break
-
-    if current_popup:
-        current_popup.destroy()
-    root.destroy()
-
 # -------------------
-# Mouse listener for right-drag
+# Mouse listener & Processing
 # -------------------
 def on_click(x, y, button, pressed):
     global start_pos, end_pos
@@ -136,44 +139,54 @@ def on_click(x, y, button, pressed):
             start_pos = (x, y)
         else:
             end_pos = (x, y)
-            threading.Thread(target=process_selection, args=(start_pos, end_pos), daemon=True).start()
+            if start_pos and end_pos:
+                threading.Thread(target=process_selection, args=(start_pos, end_pos), daemon=True).start()
 
 def process_selection(start, end):
-    if not start or not end:
-        show_popup("Selection invalid.")
+    # Ensure coordinates are integers for pyautogui
+    left = int(min(start[0], end[0]))
+    top = int(min(start[1], end[1]))
+    width = int(max(1, abs(end[0] - start[0])))
+    height = int(max(1, abs(end[1] - start[1])))
+    
+    if width < 5 or height < 5:
+        # Ignore accidental small clicks
         return
 
-    left = min(start[0], end[0])
-    top = min(start[1], end[1])
-    width = abs(end[0] - start[0])
-    height = abs(end[1] - start[1])
-    if width == 0 or height == 0:
-        show_popup("Selection too small.")
-        return
-
-    # Show loading popup immediately
-    show_popup("Loading...")
+    show_popup("🔍 Thinking...")
 
     text = extract_text_from_region(left, top, width, height)
     if text:
         answer = ask_gpt(text)
         show_popup(answer)
     else:
-        show_popup("No text detected.")
+        show_popup("❌ No text detected.")
 
 # -------------------
 # Main
 # -------------------
 def main():
-    threading.Thread(target=popup_manager, daemon=True).start()
+    global root
+    logging.info("Starting AI Assistant on Main Thread...")
+    
+    root = tk.Tk()
+    root.withdraw() # Hide the main window
+    
+    # Start checking the queue for results
+    root.after(100, check_queue)
+    
+    # Start mouse listener in a background thread
     mouse_listener = mouse.Listener(on_click=on_click)
     mouse_listener.start()
+    
     try:
-        while True:
-            time.sleep(1)
+        root.mainloop()
     except KeyboardInterrupt:
+        pass
+    finally:
         stop_event.set()
         mouse_listener.stop()
+        root.destroy()
 
 if __name__ == "__main__":
     main()

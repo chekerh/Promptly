@@ -27,7 +27,7 @@
 |------------|-------------|
 | 🐍 **Python 3.10+** | Core language |
 | 🔤 **Tesseract OCR** | Text recognition engine |
-| 🧠 **Ollama / Local AI API** | Local language model integration |
+| 🧠 **Ollama** | Local language model integration (REQUIRED) |
 | 🪟 **Tkinter GUI** | Lightweight popup interface |
 | 📄 **Logging** | Tracks OCR and AI events |
 
@@ -42,7 +42,9 @@
 ├── quiz.py                       # Main Python script
 ├── PYZ-00.pyz                    # Compiled executable version
 ├── OllamaSetup.exe               # Local AI installer
-├── tesseract-ocr-w64-setup.exe   # OCR engine installer
+├── tesseract-ocr-w64-setup.exe   # OCR engine installer (Windows)
+├── setup_macos.sh                # Automated setup script for macOS
+├── requirements.txt              # Python dependencies
 └── README.md                     # This file 😉
 ```
 
@@ -50,26 +52,90 @@
 
 ## ⚙️ Installation Guide
 
+### 🍎 macOS Installation (Quick Setup)
+
+**Automated Setup:**
+```bash
+chmod +x setup_macos.sh
+./setup_macos.sh
+```
+
+**Manual Setup:**
+
+1. **Install Homebrew** (if not already installed):
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+
+2. **Install Tesseract OCR:**
+   ```bash
+   brew install tesseract
+   ```
+
+3. **Install Python dependencies:**
+   ```bash
+   pip3 install -r requirements.txt
+   ```
+
+4. **Install Ollama** (REQUIRED):
+   
+   **Option A - Via Homebrew (recommended):**
+   ```bash
+   brew install ollama
+   ```
+   
+   **Option B - Download installer:**
+   - Visit https://ollama.com/download/mac
+   - Download and install the `.dmg` file
+   - Move Ollama.app to Applications folder
+
+5. **Start Ollama** (choose one method):
+   - **Via Homebrew:** `ollama serve` (run in a separate terminal)
+   - **Via .dmg installer:** Open Ollama.app from Applications
+
+6. **Download the AI model** (in a new terminal):
+   ```bash
+   ollama pull phi3
+   ```
+
+7. **Run the assistant:**
+   ```bash
+   python3 quiz.py
+   ```
+   
+   **⚠️ Important:** Make sure Ollama is running before starting the assistant!
+
+---
+
+### 🪟 Windows Installation
+
 ### 🧩 Step 1 — Prerequisites
 Make sure you have the following installed:
 ```bash
 Python 3.10+
 Tesseract OCR
-Ollama (optional but recommended)
+Ollama (REQUIRED - not optional)
 ```
 
 ### 🧩 Step 2 — Install dependencies
 ```bash
-pip install pytesseract pillow requests
+pip install -r requirements.txt
 ```
 
-### 🧩 Step 3 — Configure Tesseract
+### 🧩 Step 3 — Install Ollama
+Download and install from: https://ollama.com/download
+Then download the model:
+```bash
+ollama pull phi3
+```
+
+### 🧩 Step 4 — Configure Tesseract
 Add Tesseract to your environment path or specify manually:
 ```bash
 setx TESSDATA_PREFIX "C:\Program Files\Tesseract-OCR\tessdata"
 ```
 
-### 🧩 Step 4 — Run the Assistant
+### 🧩 Step 5 — Run the Assistant
 **Option 1 (Source):**
 ```bash
 python quiz.py
@@ -79,6 +145,8 @@ python quiz.py
 ```bash
 python PYZ-00.pyz
 ```
+
+**⚠️ Important:** Make sure Ollama is running before starting the assistant!
 
 ---
 
